@@ -486,7 +486,6 @@ class GPT(nn.Module):
         text_inputs = F.pad(text_inputs, (1, 0), value=self.start_text_token)
         emb = self.text_embedding(text_inputs) + self.text_pos_embedding(text_inputs)
         emb = torch.cat([cond_latents, emb], dim=1)
-        self.gpt_inference.store_prefix_emb(emb)
         gpt_inputs = torch.full(
             (
                 emb.shape[0],
@@ -497,7 +496,7 @@ class GPT(nn.Module):
             device=text_inputs.device,
         )
         gpt_inputs[:, -1] = self.start_audio_token
-        return gpt_inputs
+        return gpt_inputs, emb
 
     def generate(
         self,
@@ -505,7 +504,7 @@ class GPT(nn.Module):
         text_inputs,
         **hf_generate_kwargs,
     ):
-        gpt_inputs = self.compute_embeddings(cond_latents, text_inputs)
+        gpt_inputs, prefix_emb = self.compute_embeddings(cond_latents, text_inputs)
         stop_token_tensor = torch.tensor(self.stop_audio_token, device=gpt_inputs.device, dtype=torch.long)
         attention_mask = _prepare_attention_mask_for_generation(gpt_inputs, stop_token_tensor, stop_token_tensor)
         gen = self.gpt_inference.generate(
@@ -515,13 +514,14 @@ class GPT(nn.Module):
             eos_token_id=self.stop_audio_token,
             max_length=self.max_gen_mel_tokens + gpt_inputs.shape[-1],
             attention_mask=attention_mask,
+            prefix_emb=prefix_emb,
             **hf_generate_kwargs,
         )
         if "return_dict_in_generate" in hf_generate_kwargs:
             return gen.sequences[:, gpt_inputs.shape[1] :], gen
         return gen[:, gpt_inputs.shape[1] :]
 
-    def get_generator(self, fake_inputs, **hf_generate_kwargs):
+    def get_generator(self, fake_inputs, prefix_emb, **hf_generate_kwargs):
         stop_token_tensor = torch.tensor(self.stop_audio_token, device=fake_inputs.device, dtype=torch.long)
         attention_mask = _prepare_attention_mask_for_generation(fake_inputs, stop_token_tensor, stop_token_tensor)
         return self.gpt_inference.generate_stream(
@@ -531,5 +531,6 @@ class GPT(nn.Module):
             eos_token_id=self.stop_audio_token,
             max_length=self.max_gen_mel_tokens + fake_inputs.shape[-1],
             attention_mask=attention_mask,
+            prefix_emb=prefix_emb,
             **hf_generate_kwargs,
         )

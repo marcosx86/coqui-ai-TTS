@@ -626,12 +626,13 @@ class Xtts(BaseTTS):
                 " ❗ XTTS can only generate text with a maximum of 400 tokens."
             )
 
-            fake_inputs = self.gpt.compute_embeddings(
+            fake_inputs, prefix_emb = self.gpt.compute_embeddings(
                 gpt_cond_latent.to(self.device),
                 text_tokens,
             )
             gpt_generator = self.gpt.get_generator(
                 fake_inputs=fake_inputs,
+                prefix_emb=prefix_emb,
                 top_k=top_k,
                 top_p=top_p,
                 temperature=temperature,
